@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paisa — Family budget</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="data.js"></script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel" src="ui.jsx"></script>
+<script type="text/babel" src="charts.jsx"></script>
+<script type="text/babel" src="dashboard.jsx"></script>
+<script type="text/babel" src="expenses.jsx"></script>
+<script type="text/babel" src="emis.jsx"></script>
+<script type="text/babel" src="savings.jsx"></script>
+<script type="text/babel" src="budget.jsx"></script>
+<script type="text/babel" src="income.jsx"></script>
+<script type="text/babel" src="storage.jsx"></script>
+<script type="text/babel">
+// Inlined root: the sandbox sometimes fails to fetch the last external .jsx;
+// inlining the entry sidesteps that flake.
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "palette": [
+    "#2A6FDB",
+    "#DCE9FA",
+    "#0F2E5C"
+  ],
+  "density": "cozy",
+  "layout": "split",
+  "chartStyle": "line"
+}/*EDITMODE-END*/;
+
+const PALETTES = [
+  ["#6B4EE6", "#EAE3FB", "#2E1F6E"],
+  ["#1F8A5B", "#D4ECDE", "#0F3A26"],
+  ["#D97757", "#F7E1D5", "#5C2A15"],
+  ["#2A6FDB", "#DCE9FA", "#0F2E5C"],
+  ["#D6306B", "#FAD8E5", "#591026"],
+];
+
+function App() {
+  const [tweaks, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const [page, setPage] = React.useState('dashboard');
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [toastNode, pushToast] = useToasts();
+
+  const [state, setState] = usePersistentState(() => ({
+    tx: window.PAISA.TX.slice(),
+    budgets: window.PAISA.CATEGORIES.reduce((o, c) => (o[c.id] = c.budget, o), {}),
+    savings: window.PAISA.SAVINGS.map(s => ({ ...s })),
+    income: window.PAISA.INCOME_TX.slice(),
+  }));
+  const resetSeed = () => setState({
+    tx: window.PAISA.TX.slice(),
+    budgets: window.PAISA.CATEGORIES.reduce((o, c) => (o[c.id] = c.budget, o), {}),
+    savings: window.PAISA.SAVINGS.map(s => ({ ...s })),
+    income: window.PAISA.INCOME_TX.slice(),
+  });
+  const [importOpen, setImportOpen] = React.useState(false);
+
+  const commitImport = ({ expenses, incomes }) => {
+    setState(s => ({
+      ...s,
+      tx: [...expenses, ...s.tx],
+      income: [...incomes, ...s.income],
+    }));
+    setImportOpen(false);
+    pushToast({ em: '✓', text: `Imported ${expenses.length + incomes.length} lines from statement` });
+  };
+
+  React.useEffect(() => {
+    const root = document.documentElement;
+    const [a, soft, ink] = tweaks.palette;
+    root.style.setProperty('--accent', a);
+    root.style.setProperty('--accent-soft', soft);
+    root.style.setProperty('--accent-ink', ink);
+    root.setAttribute('data-density', tweaks.density === 'compact' ? 'compact' : 'cozy');
+  }, [tweaks.palette, tweaks.density]);
+
+  const addExpense = (tx) => {
+    setState(s => ({ ...s, tx: [tx, ...s.tx] }));
+    setAddOpen(false);
+    pushToast({ em: '✓', text: `Added ${tx.name} · ${fmtINR(tx.amt)}` });
+  };
+
+  const NAV = [
+    { id: 'dashboard', name: 'Dashboard', icon: 'home' },
+    { id: 'expenses',  name: 'Expenses',  icon: 'receipt' },
+    { id: 'income',    name: 'Income',    icon: 'arrow_up' },
+    { id: 'recurring', name: 'Recurring', icon: 'repeat' },
+    { id: 'budget',    name: 'Budget',    icon: 'target' },
+    { id: 'savings',   name: 'Savings',   icon: 'piggy' },
+    { id: 'emis',      name: 'EMIs',      icon: 'coin' },
+    { id: 'sync',      name: 'Data & sync', icon: 'cloud' },
+  ];
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">P</div>
+          <div>
+            <div className="brand-name">Paisa</div>
+            <div className="brand-sub">family budget</div>
+          </div>
+        </div>
+        <nav className="nav">
+          {NAV.map(n => (
+            <button key={n.id} className={`nav-item ${page === n.id ? 'active' : ''}`}
+                    onClick={() => setPage(n.id)}>
+              <span className="nav-icon"><Icon name={n.icon} size={18} /></span>
+              <span>{n.name}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="family-card">
+          <div className="family-row" style={{ marginBottom: 10 }}>
+            <div className="avatar-stack">
+              {window.PAISA.FAMILY.map(p => <Avatar key={p.id} person={p} />)}
+            </div>
+          </div>
+          <div className="family-name">Yogesh's family</div>
+          <div className="family-sub">5 members · sole earner</div>
+        </div>
+      </aside>
+
+      <main className="main">
+        {page === 'dashboard' && <Dashboard state={state} tweaks={tweaks} onAddExpense={() => setAddOpen(true)} onNav={setPage} />}
+        {page === 'expenses'  && <ExpensesPage state={state} setState={setState} tweaks={tweaks} openAdd={() => setAddOpen(true)} />}
+        {page === 'budget'    && <BudgetPage state={state} setState={setState} tweaks={tweaks} />}
+        {page === 'savings'   && <SavingsPage state={state} setState={setState} tweaks={tweaks} />}
+        {page === 'emis'      && <EmisPage state={state} tweaks={tweaks} />}
+        {page === 'income'    && <IncomePage state={state} setState={setState} openImport={() => setImportOpen(true)} />}
+        {page === 'recurring' && <RecurringPage state={state} setState={setState} />}
+        {page === 'sync'      && <SyncPanel state={state} onReset={resetSeed} />}
+      </main>
+
+      {addOpen && <AddExpenseModal onClose={() => setAddOpen(false)} onSave={addExpense} />}
+      {importOpen && <ImportStatementModal onClose={() => setImportOpen(false)} onCommit={commitImport} />}
+      {toastNode}
+
+      <TweaksPanel>
+        <TweakSection label="Theme">
+          <TweakColor label="Accent palette" value={tweaks.palette} options={PALETTES}
+                      onChange={(v) => setTweak('palette', v)} />
+        </TweakSection>
+        <TweakSection label="Dashboard layout">
+          <TweakRadio label="Layout" value={tweaks.layout}
+                      options={[{ value: 'split', label: 'Split' }, { value: 'focus', label: 'Focus' }, { value: 'stacked', label: 'Stack' }]}
+                      onChange={(v) => setTweak('layout', v)} />
+          <TweakRadio label="Charts" value={tweaks.chartStyle}
+                      options={[{ value: 'bar', label: 'Bar' }, { value: 'line', label: 'Line' }, { value: 'donut', label: 'Donut' }]}
+                      onChange={(v) => setTweak('chartStyle', v)} />
+        </TweakSection>
+        <TweakSection label="Density">
+          <TweakRadio label="Cards" value={tweaks.density}
+                      options={[{ value: 'cozy', label: 'Cozy' }, { value: 'compact', label: 'Compact' }]}
+                      onChange={(v) => setTweak('density', v)} />
+        </TweakSection>
+      </TweaksPanel>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
